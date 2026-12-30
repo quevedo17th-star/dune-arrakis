@@ -3920,7 +3920,9 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
   // ---------- utilidades de evaluación ----------
   function rndOf(G) { let x = (G.S.rng ^ 0x9e3779b9) >>> 0 || 7; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; }
   const strength = memo('strength:', strength0); function strength0(G, a, s, viewer) { const st = legionStats(G, a, s, viewer); return st.reg + st.eli * 1.8 + st.spe * 2.3 + st.lead.length * 0.7; }
-  function sietchVal(G, a) { const s = G.S.sietch[a]; if (!s) return 0; return s.rev ? s.lvl : 2; }   // media de las fichas 1,1,2,2,2,2,3,3
+  function sietchVal(G, a) { const s = G.S.sietch[a]; if (!s) return 0; return s.rev ? s.lvl : mean(hidLv(G)); }   // sin revelar: media de las fichas que faltan por salir (se sabe cuáles son: 1,1,2,2,2,2,3,3 menos las ya vistas)
+  function hidLv(G) { const S = G.S, r = []; for (const a in S.sietch) if (!S.sietch[a].rev) r.push(S.sietch[a].lvl); return r.length ? r : [2]; }
+  function hWin(G, a) { const s = G.S.sietch[a], n = 10 - G.S.sup; if (!s || !K('hw', 1)) return 0; if (s.rev) return s.lvl >= n ? 1 : 0; const l = hidLv(G); return l.filter(x => x >= n).length / l.length; }   // probabilidad de que tomar ese Sietch dé la victoria al Harkonnen
   function targetSietch(G) {
     const S = G.S; const live = G.SIETCH.filter(a => S.sietch[a]);
     if (!live.length) return null;
@@ -3928,7 +3930,7 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
     for (const a of live) {
       const def = strength(G, a, 'A', 'H') + sietchVal(G, a) * 0.8;
       const near = Math.min(...G.legionAreas('H').map(h => G.dist(h, a, true)).concat([20]));
-      const v = sietchVal(G, a) * 3 - def * 1.2 - near * 1.5;
+      const v = (sietchVal(G, a) + hWin(G, a) * 2) * 3 - def * 1.2 - near * 1.5;
       if (v > bv) { bv = v; best = a; }
     }
     return best;
@@ -3941,7 +3943,7 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
     let best = null, bv = -1e9;
     for (const x of live) {
       const def = strength(G, x, 'A', 'H') + sietchVal(G, x) * 0.8, d = G.dist(a, x, true);
-      const v = sietchVal(G, x) * 3 - def * 1.2 - d * K('ht', 1) * 2 - Math.max(0, def + 2 - myStr) * 1.5;
+      const v = (sietchVal(G, x) + hWin(G, x) * 2) * 3 - def * 1.2 - d * K('ht', 1) * 2 - Math.max(0, def + 2 - myStr) * 1.5;
       if (v > bv) { bv = v; best = x; }
     }
     return best;
@@ -4507,8 +4509,8 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
       let val;
       if (s === 'H') {
         const sv = (S.sietch[t.a] ? sietchVal(G, t.a) * K('a1', 18.23) : G.isBase(t.a) ? K('sb', 1.5) * K('a1', 18.23) : 0) + (DENA[t.a] || 0) * K('d4', 0.99);   // la Base contrabandista no da Supremacía pero elimina a los Contrabandistas
-        val = e.p * (sv + 4) + e.ld * K('a2', 2.2) - e.la * K('a3', 1.1) - (t.how === 'air' ? 1 : 0);
-        if (e.p < K('a4', K('ru', 1) ? 0.38 : 0.45) && !e.auto) val -= 6;
+        val = e.p * (sv + 4 + hWin(G, t.a) * K('fin', 120)) + e.ld * K('a2', 2.2) - e.la * K('a3', 1.1) - (t.how === 'air' ? 1 : 0);
+        if (e.p < K('a4', K('ru', 1) ? 0.38 : 0.45) && !e.auto && !hWin(G, t.a)) val -= 6;
       } else {
         const sv = S.hset[t.a] ? (setGain(G, t.a) + K('xd', 1.5)) * K('m5', 5) : 0;   // puntos hacia el Objetivo + el Harkonnen pierde una base de despliegue
         const hv = S.harv[t.a] ? 3 : 0;
@@ -4661,11 +4663,12 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
     G._pm = {}; let ev; try { ev = req.options.map(o => ({ o, ...evalAct(G, s, o) })); } finally { G._pm = null; }
     ev.sort((x, y) => y.sc - x.sc);
     let ch = ev[0], srch = null;
-    G.aiForce = null;
+    G.aiForce = null; if (G.aiKeep && G.aiKeep[0] === s) G.aiKeep = null;
     if (searchOn(G, s)) { try { srch = await (AI.think > 0 ? think : search)(G, s, ev); if (srch && srch.best) ch = srch.best; } catch (e) { if (root.DUNE_DEBUG) throw e; srch = null; } }
     G.aiPlan = ch.plan || {}; G.aiPlan.act = ch.o.value.a;
     try { G.aiWhy = whyAct(G, s, ch.o, ch.plan || {}); } catch (e) { G.aiWhy = null; }
     if (srch && srch.force) G.aiForce = srch.force;
+    if (srch && srch.next) G.aiKeep = keepOf(s, srch.next);
     if (srch && G.aiWhy) G.aiWhy += srch.note;
     G.aiTop = srch ? srch.rows : ev.slice(0, 4).map(e => [e.o.label, Math.round(e.sc * 10) / 10]);
     return ch.o.value;
@@ -4831,6 +4834,7 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
     const n = F.cnt[req.kind] = (F.cnt[req.kind] || 0) + 1, it = F.list.find(x => x.k === req.kind && x.n === n); if (!it) return null;
     const o = (req.options || []).find(o => JSON.stringify(o.value === undefined ? null : o.value) === it.j); return o ? { v: o.value } : null;
   }
+  const keepOf = (s, nx) => { const c = nx && (nx.force || []).find(f => f.k === 'card'); return c ? [s, JSON.parse(c.j)] : null; };   // carta reservada para la segunda Acción del plan
   const mkForce = (G, s, list) => list && list.length ? { s, on: stampF(G, s), cnt: {}, list } : null;
   function hide(S, side, seed) {   // como determinize, y además baraja lo que NADIE puede ver (orden de los mazos y de las reservas, Señales bocabajo): la IA no sabe qué va a robar
     determinize(S, side, seed); const r = srnd((seed ^ 0x2545f491) >>> 0); for (let i = 0; i < 5; i++) r();
@@ -4842,8 +4846,8 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
   }
   // Simula UNA jugada hasta «hor» Acciones o el final de la fase. En la mitad de las simulaciones el rival juega al ataque, como un humano.
   async function simPlay(X, play, seed, rec) {   // X: { js (estado), side, hor, MAP, Game }
-    const side = X.side, pre = X.pre || null, G2 = new X.Game({ log() {} }, X.MAP, pre ? JSON.parse(X.js) : hide(JSON.parse(X.js), side, seed), AI); G2.noSearch = true; let pi = 0;   // con «pre» se repite la Acción en curso hasta la pregunta actual y se simula desde ahí
-    const js = JSON.stringify(play.value), aggr = seed & 1; let forced = false, acts = 0, asks = 0;
+    const side = X.side, pre = X.pre || null, G2 = new X.Game({ log() {} }, X.MAP, pre ? JSON.parse(X.js) : hide(JSON.parse(X.js), side, seed), AI); G2.noSearch = true; G2.aiKeep = keepOf(side, play.next || X.next); let pi = 0;   // con «pre» se repite la Acción en curso hasta la pregunta actual y se simula desde ahí
+    const js = JSON.stringify(play.value), aggr = seed & 1; let forced = false, acts = 0, asks = 0, nx = play.next || X.next || null;
     G2.io.checkpoint = kind => { if (forced && kind === 'phase' && G2.S.phase === 'start') throw new StopSim(); };   // hasta el final de la ronda: peligros, cosecha y reclamación de cartas de Presciencia incluidos
     const base = G2.ask.bind(G2);
     G2.ask = async (s2, rq) => {
@@ -4863,6 +4867,11 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
           forced = true; acts = 1; G2.drew = 0; G2.aiPlan = JSON.parse(JSON.stringify(play.plan || {})); G2.aiPlan.act = o.value.a; G2.aiForce = mkForce(G2, side, play.force); return o.value;
         }
         G2.aiForce = null; if (rec) throw new StopSim();
+        if (nx && s2 === side) {   // plan de dos Acciones: la segunda también está decidida (con el mismo dado o, si ya se gastó, con otro que sirva)
+          const y = nx, jy = JSON.stringify(y.value); nx = null; G2.aiKeep = null;
+          const o = rq.options.find(x => JSON.stringify(x.value) === jy) || rq.options.find(x => x.value && x.value.t === y.value.t && x.value.a === y.value.a && x.value.c === y.value.c);
+          if (o && ++acts <= X.hor) { G2.aiPlan = JSON.parse(JSON.stringify(y.plan || {})); G2.aiPlan.act = o.value.a; G2.aiForce = mkForce(G2, side, y.force); return o.value; }
+        }
         if (++acts > X.hor) throw new StopSim();
       }
       if (aggr && !rec && s2 !== side) { const old = KP; KP = Object.assign({}, KP || {}, AGGR[s2]); try { return await base(s2, rq); } finally { KP = old; } }
@@ -4940,7 +4949,7 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
     if (ev.length < 2 || (ev[0].o.value.t === 'free' && ev[0].o.value.a !== 'atom')) return null;   // las Acciones gratuitas que convienen se hacen ya: el turno sigue y entonces se piensa la Acción de verdad
     const X = { js: JSON.stringify(G.S), side, hor: Math.round(K('sh2', 24)), MAP: G.MAP, Game: G.constructor };
     G.actLog = { s: side, js: X.js, pre: [], mid: 0 }; G.aiOpen = false;
-    const r = await contest(G, side, X, await genPlays(G, side, ev, X), budget, T0); if (r) G.aiOpen = !!r.open; return r;
+    const r = await contest(G, side, X, await genPlays(G, side, ev, X), budget, T0, ev); if (r) { G.aiOpen = !!r.open; G.actLog.next = r.next || null; } return r;
   }
   // Decisiones a mitad de una Acción (qué carta jugar tras robar, qué hacer con ella…): también se piensan
   const MID = new Set(['card', 'moa', 'moveSrc', 'depSietch', 'depH', 'cardArea', 'placeNamed', 'wsPlace', 'specTgt', 'atkSrc', 'wormAtkSrc', 'wormSrc', 'veh', 'drawDeck', 'drawOrPlay']);
@@ -4949,7 +4958,7 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
     if (!(AI.think > 0) || G.noSearch || !G.aiOpen || !L || L.s !== side || L.mid >= 4 || AI.hurry || !MID.has(req.kind) || !searchOn(G, side) || !req.options || req.options.length < 2) return null;
     if (req.kind === 'moveSrc' && (req.i || (PL.moves && PL.moves.length)) || req.kind === 'atkSrc' && PL.atk) return null;   // ya forma parte de un plan pensado
     L.mid++;
-    const X = { js: L.js, pre: L.pre.slice(), chk: JSON.stringify(G.S), side, hor: Math.round(K('sh2', 24)), MAP: G.MAP, Game: G.constructor }, P = [], q = { label: '' }, o = req.o || {};
+    const X = { js: L.js, next: L.next || null, pre: L.pre.slice(), chk: JSON.stringify(G.S), side, hor: Math.round(K('sh2', 24)), MAP: G.MAP, Game: G.constructor }, P = [], q = { label: '' }, o = req.o || {};
     const mk = (plan, force, txt, sc) => P.push({ o: q, value: null, plan: plan || {}, force: force || null, txt: txt || '', sc: sc || 0, mid: true });
     const base = {}; mk(base, null, '', 0.5);
     const rec = []; if (await simPlay(X, P[0], 0x51f15e, rec) == null) return null;   // si la repetición no llega exactamente a esta situación, se decide con el criterio general
@@ -4972,15 +4981,15 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
     }
     return await contest(G, side, X, P, AI.think * 0.5, T0);
   }
-  async function contest(G, side, X, P, budget, T0) {   // compara las jugadas P por simulación y devuelve la mejor
+  async function contest(G, side, X, P, budget, T0, ev) {   // compara las jugadas P por simulación y devuelve la mejor
     const el = () => Date.now() - T0; if (P.length < 2) return null;
-    const total = P.length, sure = p => {   // Asentamiento que cae seguro (sin defensores): cobrarlo ya, el rival puede taparlo en su turno
+    let total = P.length; const sure = p => {   // Asentamiento que cae seguro (sin defensores): cobrarlo ya, el rival puede taparlo en su turno
         const x = side === 'A' && p.plan && p.plan.atk; if (!x || !x.e || !x.e.auto || !G.S.hset[x.t.a] || (p.force || []).some(f => f.k === 'advance' && f.j === 'false')) return 0;
         const lv = G.S.hset[x.t.a], n = need(G); return K('sure', 1.5) * n.reduce((t, v) => t + Math.min(lv, v), 0); },
       prior = p => K('sp', 0.08) * Math.max(-10, Math.min(20, p.sc)) + sure(p), s0 = (G.S.rng ^ 0x5bd1e995) >>> 0, seedOf = m => (s0 + Math.imul(m + 1, 0x9e3779b1)) >>> 0 & ~1 | (m & 1);
     P.forEach((p, i) => { p.i = i; p.vs = []; });
     const pool = AI.pool && AI.pool.size ? AI.pool : null; let nSim = 0;
-    if (pool) pool.start({ js: X.js, pre: X.pre, side, hor: X.hor, plays: P.map(p => ({ value: p.value, plan: p.plan, force: p.force })) });
+    const send = () => { if (pool) pool.start({ js: X.js, pre: X.pre, next: X.next || null, side, hor: X.hor, plays: P.map(p => ({ value: p.value, plan: p.plan, force: p.force, next: p.next || null })) }); }; send();
     const batch = async (ps, m0, m1) => {   // simulaciones m0…m1-1 de cada jugada, todas con el mismo azar
       const jobs = []; for (let m = m0; m < m1; m++) for (const p of ps) jobs.push([p, m]);
       const r = pool ? await pool.run(jobs.map(([p, m]) => [p.i, seedOf(m)])) : null;
@@ -4988,23 +4997,56 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
       nSim += jobs.length;
       if (AI.onThink) AI.onThink({ plays: total, left: ps.length, sims: nSim, ms: el(), budget });
     };
-    const val = p => { const o = p.vs.filter(v => v != null); return o.length ? o.reduce((a, b) => a + b, 0) / o.length + prior(p) : -1e9; };
+    const val = p => { const o = p.vs.filter(v => v != null); if (p.next && o.length < p.vs.length * 0.7) return -1e9; return o.length ? o.reduce((a, b) => a + b, 0) / o.length + prior(p) : -1e9; };
     const rank = ps => ps.sort((x, y) => val(y) - val(x));
     const xt = Math.max(1, budget / 15000), CAP = Math.round(60 * xt), FMIN = Math.round(100 * xt), FMAX = Math.round(1000 * xt);   // con más tiempo elegido, más simulaciones por criba y más comprobaciones antes de dar una ventaja por clara
     const fixed = new Set([0]); { const q = P.filter(p => !p.force && sure(p) > 0).sort((x, y) => sure(y) - sure(x))[0]; if (q) fixed.add(q.i); }   // llegan siempre a la final: la jugada del criterio general y la mejor conquista segura
     let alive = P, m = 0, goal = K('m0', 4), out = [], stages = Math.max(1, Math.ceil(Math.log2(Math.max(2, P.length) / 5)) + 1);   // cribas que faltan, contando la final
-    const afford = n => Math.floor((budget - el()) / stages / Math.max(0.05, el() / Math.max(1, nSim)) / Math.max(1, n));   // simulaciones por jugada que caben en esta criba
+    let B = ev && K('par', 1) && budget >= 3000 && ev.length > 1 ? budget * K('pb', 0.55) : budget, pend = B < budget;   // con parejas por comparar, la primera criba solo usa parte del tiempo
+    const afford = n => Math.floor((B - el()) / stages / Math.max(0.05, el() / Math.max(1, nSim)) / Math.max(1, n));   // simulaciones por jugada que caben en esta criba
     const merge = () => { if (m < 8) return; const seen = new Map(); alive = alive.slice().sort((x, y) => x.i - y.i).filter(p => { const k = p.vs.join(); if (seen.has(k)) { out.push(p); return false; } seen.set(k, 1); return true; }); };
+    // Segunda fase: las mejores jugadas, con cada dado que sirva para hacerlas y seguidas de cada buena segunda Acción propia («refuerzo y luego la carta»).
+    // Las nuevas se criban entre sí con las mismas simulaciones y las mejores pasan a la final con las demás.
+    const expand = async () => {
+      pend = false; const stop = () => G.dead || AI.hurry, ord = rank(alive.slice()).concat(rank(out.slice())), kd = p => p.value.t + ':' + p.value.a + (p.value.c || ''), pick = (n, per) => { const c = {}, r = []; for (const p of ord) { if (r.length >= n) break; if (val(p) <= -1e8 || p.value.a === 'pass') continue; const k = kd(p); if ((c[k] = (c[k] || 0) + 1) > per) continue; r.push(p); } return r; };
+      const face = v => { const d = v.t === 'die' && G.S.dice[side][v.i]; return d ? d.f + (d.bg ? 'b' : '') : ''; }, F = pick(Math.round(K('p1', 6)), 2), N = [];
+      for (const p of alive) if (fixed.has(p.i) && !F.includes(p)) F.push(p);
+      const S2 = pick(Math.round(K('p2', 7)), 1), S3 = pick(Math.round(K('p2', 7)) + 4, 2), seconds = S2.concat(S3.filter(p => !S2.includes(p)).slice(0, 4)), cost = {}, dieCost = (i, a) => { const k = i + a; if (cost[k] === undefined) cost[k] = Math.max(-20, ...ev.filter(e => e.o.value.t === 'die' && e.o.value.i === i && e.o.value.a !== a && e.o.value.a !== 'pass').map(e => e.sc)); return cost[k]; },   // lo que se deja de hacer con ese dado
+        nextOf = (q, o) => { const v = q.value; if (v.t !== 'die') return v; let b = null, bc = 1e9; for (const e of ev) { const w = e.o.value; if (w.t !== 'die' || w.a !== v.a || w.c !== v.c || o.value.t === 'die' && w.i === o.value.i) continue; const c = dieCost(w.i, v.a) - (w.i === v.i ? 0.01 : 0); if (c < bc) { bc = c; b = w; } } return b || v; },
+        add = (p, o, nx) => N.push({ o, value: o.value, plan: p.plan, force: p.force, txt: p.txt, sc: p.sc, open: p.open, next: nx ? { value: nextOf(nx, o), plan: nx.plan, force: nx.force } : null, nt: nx ? '[d' + nextOf(nx, o).i + '] ' + plainL(nx.o.label) + (nx.txt ? ' — ' + plainL(nx.txt) : '') : '', vs: [] });
+      const left = G.unused(side).length;
+      for (const p of F) {
+        const seen = new Set([face(p.value)]), dv = [p.o];
+        if (p.value.t === 'die') for (const e of ev) { const v = e.o.value; if (v.t !== 'die' || v.a !== p.value.a || v.c !== p.value.c || v.i === p.value.i || seen.has(face(v))) continue; seen.add(face(v)); dv.push(e.o); add(p, e.o, null); }
+        if (left > 1 || p.value.t !== 'die') for (const o of dv) for (const q of seconds) { if (q === p || q.value.t === 'die' && o.value.t === 'die' && left < 2) continue;
+          if (q.value.t === 'die' && o.value.t === 'die' && !ev.some(e => e.o.value.t === 'die' && e.o.value.a === q.value.a && e.o.value.c === q.value.c && e.o.value.i !== o.value.i)) continue;   // no queda otro dado para la segunda
+          if (JSON.stringify([q.value.a, q.plan, q.force]) === JSON.stringify([p.value.a, p.plan, p.force])) continue; add(p, o, q); }
+      }
+      if (!N.length) { B = budget; return; }
+      const rate = nSim / Math.max(1, el()), room = (budget - el()) * K('pe', 0.55) * rate, cap = Math.max(10, Math.floor(room * 0.4 / 4)); if (N.length > cap) { const st = N.length / cap; const M = Array.from({ length: cap }, (_, i) => N[Math.floor(i * st)]); N.length = 0; N.push(...M); }
+      N.forEach(p => { p.i = P.length; P.push(p); }); total += N.length; send();
+      const T1 = el() + (budget - el()) * K('pe', 0.55); let c = N, k = 0, st = Math.max(1, Math.ceil(Math.log2(Math.max(2, N.length) / 4)) + 1);
+      while (c.length > 4 && k < m && el() < T1 && !stop()) {
+        const n = Math.max(k ? 2 : 4, Math.floor((T1 - el()) / st * rate / c.length)), k1 = Math.min(m, k + n); while (k < k1 && el() < T1 && !stop()) { const g = Math.min(k1, k + Math.max(1, Math.ceil(3 * (pool ? pool.size : 1) / c.length))); await batch(c, k, g); k = g; }
+        st = Math.max(1, st - 1); const seen = new Set(); rank(c); c = c.filter(p => { const j = p.vs.join(); if (seen.has(j)) return false; seen.add(j); return true; }); out = c.slice(Math.max(4, Math.ceil(c.length / 2))).concat(out); c = c.slice(0, Math.max(4, Math.ceil(c.length / 2)));
+      }
+      rank(c); const keep = c.slice(0, 4).filter(p => val(p) > -1e8); out = c.filter(p => !keep.includes(p)).concat(out);
+      while (k < m && !stop() && el() < budget) { const g = Math.min(m, k + Math.max(4, Math.ceil(3 * (pool ? pool.size : 1) / Math.max(1, keep.length)))); await batch(keep, k, g); k = g; }
+      if (k >= m) { alive = alive.concat(keep); stages = 2; goal = m; alive.more = true; } B = budget;
+    };
     AI.hurry = false;
     while (el() < budget && !G.dead && !AI.hurry) {
-      while (m < goal && el() < budget && !G.dead && !AI.hurry) { const k = Math.min(goal, m + (pool ? Math.max(1, Math.ceil(3 * pool.size / alive.length)) : 1));
+      if (pend && m >= 4 && (alive.length <= 6 || el() >= B)) { await expand(); if (el() >= budget || G.dead || AI.hurry) break; }
+      while (m < goal && el() < B && !G.dead && !AI.hurry) { const k = Math.min(goal, m + (pool ? Math.max(1, Math.ceil(3 * pool.size / alive.length)) : 1));
         if (m && alive.length > 6) {   // la próxima tanda no cabe en el tiempo que queda: seguir solo con las mejores que sí caben
-          const fit = Math.floor((budget - el()) * 0.6 / (el() / nSim) / (k - m)); if (fit < alive.length) { merge(); rank(alive); const n = Math.max(5, fit), keep = alive.slice(n).filter(p => fixed.has(p.i)); out = alive.slice(n).filter(p => !keep.includes(p)).concat(out); alive = alive.slice(0, n).concat(keep); alive.more = true; } }
+          const fit = Math.floor((B - el()) * 0.6 / (el() / nSim) / (k - m)); if (fit < alive.length) { merge(); rank(alive); const n = Math.max(5, fit), keep = alive.slice(n).filter(p => fixed.has(p.i)); out = alive.slice(n).filter(p => !keep.includes(p)).concat(out); alive = alive.slice(0, n).concat(keep); alive.more = true; } }
         await batch(alive, m, k); m = k; }
       if (alive.length > 6 && m < CAP && !AI.hurry) { const k = Math.min(CAP, afford(alive.length)); if (k > m * 0.5 && !alive.more) { goal = m + k; alive.more = true; continue; } }   // con tiempo de sobra, no descartar con 2 o 3 simulaciones
+      if (pend && el() >= B) continue;
       merge(); rank(alive); stages = Math.max(1, stages - 1);
       if (alive.length < 2) break;
       if (alive.length > 6) { const k = Math.max(4, Math.ceil(alive.length / 2)); const cut = alive.slice(k), keep = cut.filter(p => fixed.has(p.i)); out = cut.filter(p => !keep.includes(p)).concat(out); alive = alive.slice(0, k).concat(keep); goal = m + Math.max(2, Math.min(CAP, afford(alive.length))); alive.more = true; continue; }
+      if (pend) continue;
       goal = m + (pool ? Math.max(4, Math.ceil(3 * pool.size / alive.length)) : 4);   // finalistas: seguir hasta que la ventaja sea clara o se acabe el tiempo
       if (m >= FMIN) { const rv = alive.slice(1).find(p => p.vs.some((v, k) => v !== alive[0].vs[k])); if (!rv) break;   // todas las finalistas son la misma jugada en la práctica
         const d = []; for (let i = 0; i < m; i++) if (alive[0].vs[i] != null && rv.vs[i] != null) d.push(alive[0].vs[i] - rv.vs[i]); const mu = mean(d), se = Math.sqrt(d.reduce((a, b) => a + (b - mu) * (b - mu), 0) / Math.max(1, d.length - 1) / Math.max(1, d.length)); if (mu > 3 * se + 0.3 || m >= FMAX) break; }
@@ -5019,7 +5061,7 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
     const rows = order.slice(0, 6).map(p => [p.o.label + (p.txt ? ' — ' + p.txt : ''), Math.round(cmp(p) * 10) / 10]);
     const note = TR(` 🔎 Ha comparado ${total} jugadas con ${nSim} simulaciones en ${secs} s.${R1.txt ? ` Elige: ${plainL(R1.txt)}.` : ''} Valor ${val(R1).toFixed(1)}${r2 ? ` frente a ${cmp(r2).toFixed(1)} de «${name(r2)}»` : ''}.`, ` 🔎 Compared ${total} plays with ${nSim} simulations in ${secs} s.${R1.txt ? ` Chooses: ${plainL(R1.txt)}.` : ''} Value ${val(R1).toFixed(1)}${r2 ? ` vs ${cmp(r2).toFixed(1)} for "${name(r2)}"` : ''}.`);
     AI.lastThink = { total, nSim, ms: el(), order };
-    return { best: { o: best.o, plan: JSON.parse(JSON.stringify(best.plan || {})), sc: best.sc }, rows, note, open: !!best.open, txt: best.txt, force: mkForce(G, side, best.force) };
+    return { best: { o: best.o, plan: JSON.parse(JSON.stringify(best.plan || {})), sc: best.sc }, rows, note, open: !!best.open, next: best.next || null, txt: best.txt, force: mkForce(G, side, best.force) };
   }
   // ---------- explicación legible de la jugada elegida ----------
   const PRE_TERR = [['pre9', a => G0.T(a) === 'pla', TR('Meseta', 'Plateau')], ['pre11', a => G0.T(a) === 'mtn', TR('Montaña', "Mountain")], ['pre14', a => G0.T(a) === 'erg', TR('Erg Menor', "Minor Erg")], ['pre16', a => G0.isDesert(a) && !G0.S.sietch[a], TR('Desierto', 'Desert')]];
@@ -5162,7 +5204,8 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
     const important = (s === 'H' && (S.sietch[ctx.b] || S.hset[ctx.b])) || (s === 'A' && (S.sietch[ctx.b] || S.hset[ctx.b]));
     const reserve = s === 'A' && !atk && S.sietch[ctx.b] ? 0 : important ? 1 : 3;
     if (S.hand[s].length <= reserve) return null;
-    const opts = req.options.filter(o => o.value);
+    const vital = !atk && s === 'A' && S.sietch[ctx.b] && S.sup + S.sietch[ctx.b].lvl >= 10, kp = G.aiKeep && G.aiKeep[0] === s && !vital ? G.aiKeep[1] : null;   // la carta que piensa jugar en su próxima Acción no se gasta como dado de Combate
+    const opts = req.options.filter(o => o.value && o.value !== kp);
     if (!opts.length) return null;
     return pickBy(opts, o => -cardScore(G, s, o.value));
   };
@@ -5183,7 +5226,7 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
     const S = G.S;
     if (s === 'A' && G.aiPlan && G.aiPlan.atk && G.aiPlan.atk.probe && G.aiPlan.atk.t && G.aiPlan.atk.t.a === req.b) return e.p > 0.6;   // tanteo hecho: cesar salvo que vaya ganando
     if (G.aiPlan && G.aiPlan.atk && G.aiPlan.atk.cmode === 'ag' && G.aiPlan.atk.t && G.aiPlan.atk.t.a === req.b) return e.p > K('svpp', 0.2);   // variante de la búsqueda: llevar el ataque hasta el final
-    if (s === 'H' && S.sietch[req.b]) return e.p > K('a5', 0.3);
+    if (s === 'H' && S.sietch[req.b]) return e.p > (hWin(G, req.b) > 0 ? 0.08 : K('a5', 0.3));   // si tomarlo gana la partida, insistir
     if (s === 'A' && S.hset[req.b]) return e.p > 0.4;
     return e.p > 0.45;
   };
@@ -5527,7 +5570,7 @@ if (typeof module !== 'undefined' && typeof window === 'undefined') require('./e
   function serve(send, W) {   // W: { AI, Game, MAP }
     let X = null, plays = null; W.AI.noTick = true;
     return async m => {
-      if (m.t === 'start') { X = { js: m.js, pre: m.pre || null, side: m.side, hor: m.hor, MAP: W.MAP, Game: W.Game }; plays = m.plays; return; }
+      if (m.t === 'start') { X = { js: m.js, next: m.next || null, pre: m.pre || null, side: m.side, hor: m.hor, MAP: W.MAP, Game: W.Game }; plays = m.plays; return; }
       if (m.t === 'job') { let v = null; try { v = await W.AI.simPlay(X, plays[m.i], m.seed); } catch (e) { v = null; } send({ id: m.id, v }); }
     };
   }
