@@ -308,6 +308,9 @@ img.smugd{outline:2px solid #e8902a;border-radius:6px}
 .dwcards img:hover{transform:scale(1.08)}
 
 .thbar{height:6px;margin:8px 0;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}.thbar i{display:block;height:100%;width:0;background:var(--sand);transition:width .3s}#th-now{font-size:13px;padding:3px 12px}
+#cardtip{position:fixed;z-index:60;pointer-events:none;max-width:min(600px,94vw);filter:drop-shadow(0 10px 24px #000)}
+#cardtip>div:not(.bigcard){background:var(--panel2);border:1px solid #8a6a3c;border-radius:12px;padding:14px 16px}
+#cardtip h2{margin:0 0 8px;color:var(--sand2);font-family:Georgia,serif;letter-spacing:2px}
 
 </style>
 </head>
@@ -5914,7 +5917,8 @@ window.DuneNet = (function () {
     esc: [TR('Ornitóptero de escolta', 'Escort Ornithopter'), TR('Como máximo 1 por colocación de vehículos, en lugar de un Ornitóptero normal. No explora ni transporta tropas: funciona como un Transporte de tropas y después se une a la Legión como Líder genérico, absorbiendo hasta 2 impactos. Se retira al final de la ronda.', 'At most 1 per vehicle placement, in place of a standard Ornithopter. It cannot scout or carry troops: it works like a Troop Transport, then joins the Legion as a Generic Leader, absorbing up to 2 hits. It is removed at the end of the round.')],
   };
   const DWTROOP = TR('Las Tropas del desierto no son Unidades, Líderes ni Legiones: no reciben impactos, un Área con solo tropas es libre y se retiran si entra una Legión rival. Los Gusanos pueden entrar y matan todas las tropas salvo los Jinetes. Todas se retiran al final de la ronda (salvo Jinetes junto a un Gusano).', 'Desert Troopers are not Units, Leaders or Legions: they cannot be hit, an Area with only troopers is Free, and they are removed if an opposing Legion enters. Worms may enter and kill all troopers except Sandriders. All are removed at the end of the round (except Sandriders sharing an Area with a worm).');
-  function dwModal(k) { const c = DWCARD[k]; return modal(`<div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap"><img src="${A.dwcard[k]}" style="width:230px;border-radius:8px"><div style="max-width:380px"><h2>${c[0]}</h2><p>${c[1]}</p>${k === 'sus' || k === 'rkt' || k === 'srdR' ? `<p class="mini">${DWTROOP}</p>` : ''}</div></div>`, [{ label: TR('Cerrar', 'Close'), value: 1 }]); }
+  function dwHTML(k) { const c = DWCARD[k]; return `<div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap"><img src="${A.dwcard[k]}" style="width:230px;border-radius:8px"><div style="max-width:380px"><h2>${c[0]}</h2><p>${c[1]}</p>${k === 'sus' || k === 'rkt' || k === 'srdR' ? `<p class="mini">${DWTROOP}</p>` : ''}</div></div>`; }
+  function dwModal(k) { return modal(dwHTML(k), [{ label: TR('Cerrar', 'Close'), value: 1 }]); }
 
   // ---------- mapa, etiquetas y resaltado ----------
   const mapImg = $('#map'); mapImg.src = A.map; mapImg.width = W; mapImg.height = H;
@@ -6084,7 +6088,7 @@ window.DuneNet = (function () {
       t += `<div class="dwbox"><h4>🏜 ${TR('Guerra en el desierto', 'Desert War')}</h4><div class="mini">`
         + TR(`Fichas Harkonnen: <b>${d.tok}</b>/4 · Suspensores: ${on('sus')} en el tablero, ${G.dwLeft('sus')} en reserva · Escoltas disponibles: ${G.dwEscLeft()}/2<br>Lanzacohetes: ${on('rkt')} en el tablero, ${G.dwLeft('rkt')} en reserva · Jinetes de arena: ${on('srd')} en el tablero, ${G.dwLeft('srd')} en reserva<br>Campamentos fremen: ${nc} en el tablero, ${d.campPool.length - nc} sin colocar${d.campGone.length ? ' · fuera de la partida: ' + d.campGone.map(c => PRESYM[c]).join(', ') : ''} · Carta «Jinetes de arena»: ${d.srdUp ? 'disponible' : 'usada esta ronda'}`,
              `Harkonnen tokens: <b>${d.tok}</b>/4 · Suspensors: ${on('sus')} on the board, ${G.dwLeft('sus')} in supply · Escorts available: ${G.dwEscLeft()}/2<br>Rocket Launchers: ${on('rkt')} on the board, ${G.dwLeft('rkt')} in supply · Sandriders: ${on('srd')} on the board, ${G.dwLeft('srd')} in supply<br>Fremen Camps: ${nc} on the board, ${d.campPool.length - nc} not placed${d.campGone.length ? ' · out of the game: ' + d.campGone.map(c => PRESYM[c]).join(', ') : ''} · "Sandriders" card: ${d.srdUp ? 'available' : 'used this round'}`)
-        + `</div><div class="dwcards">${['dwH', 'dwA', 'sus', 'rkt', 'srdR', 'srdA', 'esc'].map(k => `<img src="${A.dwcard[k]}" data-dwc="${k}" title="${esc(R(DWCARD[k][0]))}">`).join('')}</div></div>`;
+        + `</div><div class="dwcards">${['dwH', 'dwA', 'sus', 'rkt', 'srdR', 'srdA', 'esc'].map(k => `<img src="${A.dwcard[k]}" data-dwc="${k}" alt="${esc(R(DWCARD[k][0]))}">`).join('')}</div></div>`;
     }
     $('#tracks').innerHTML = t;
     // dados
@@ -6097,7 +6101,7 @@ window.DuneNet = (function () {
     const rp = G.revealedPre();
     $('#prebox').innerHTML = TR(`<h4>Presciencia revelada · reclamadas esta ronda ${S.claims}/2</h4><div class="prow">${rp.map(c => preMini(c)).join('') || TR('<span class="mini">Ninguna</span>', "<span class=\"mini\">None</span>")}</div><div class="mini" style="margin-top:3px">Mazo ${S.preDeck.length} · reclamadas ${S.preClaimed.length} · retiradas ${S.preGone.length}</div>`, `<h4>Revealed Prescience · claimed this round ${S.claims}/2</h4><div class="prow">${rp.map(c => preMini(c)).join('') || TR('<span class="mini">Ninguna</span>', "<span class=\"mini\">None</span>")}</div><div class="mini" style="margin-top:3px">Deck ${S.preDeck.length} · claimed ${S.preClaimed.length} · removed ${S.preGone.length}</div>`);
     // líderes
-    const ld = s => Game.NAMED.filter(k => D.LEAD[k].s === s && S.L[k].st !== 'off' && S.L[k].st !== 'gone').map(k => { const L = S.L[k]; const st = L.st === 'tank' ? 'tank' : L.st === 'board' ? 'board' : ''; return `<div class="ld ${s} ${L.up ? '' : 'spent'} ${st}" data-lead="${k}" title="${esc(D.LEAD[k].n)}"><i class="lp ${ic(D.LEAD[k].img)}"></i>${esc(D.LEAD[k].n.replace('Reverenda Madre', 'R. M.').replace('Reverend Mother', 'R. M.').replace('Emperador ', '').replace('Emperor ', ''))}<small>${L.st === 'tank' ? TR(' · Tanque ', " · Tank ") + (L.tank + 1) + '/' + D.TANK[s] : L.st === 'board' ? '' : TR(' · fuera', " · out")}${L.up ? '' : TR(' · agotado', " · exhausted")}</small></div>`; }).join('');
+    const ld = s => Game.NAMED.filter(k => D.LEAD[k].s === s && S.L[k].st !== 'off' && S.L[k].st !== 'gone').map(k => { const L = S.L[k]; const st = L.st === 'tank' ? 'tank' : L.st === 'board' ? 'board' : ''; return `<div class="ld ${s} ${L.up ? '' : 'spent'} ${st}" data-lead="${k}" aria-label="${esc(D.LEAD[k].n)}"><i class="lp ${ic(D.LEAD[k].img)}"></i>${esc(D.LEAD[k].n.replace('Reverenda Madre', 'R. M.').replace('Reverend Mother', 'R. M.').replace('Emperador ', '').replace('Emperor ', ''))}<small>${L.st === 'tank' ? TR(' · Tanque ', " · Tank ") + (L.tank + 1) + '/' + D.TANK[s] : L.st === 'board' ? '' : TR(' · fuera', " · out")}${L.up ? '' : TR(' · agotado', " · exhausted")}</small></div>`; }).join('');
     $('#leadbox').innerHTML = TR(`<h4>Líderes de renombre</h4><div class="leads">${ld('A')}</div><div class="leads" style="margin-top:4px">${ld('H')}</div>`, `<h4>Named Leaders</h4><div class="leads">${ld('A')}</div><div class="leads" style="margin-top:4px">${ld('H')}</div>`);
     document.querySelectorAll('.ld').forEach(e => e.onclick = () => leaderModal(e.dataset.lead));
     document.querySelectorAll('.pcard[data-c]').forEach(e => e.onclick = () => cardModal(e.dataset.c));
@@ -6109,13 +6113,57 @@ window.DuneNet = (function () {
   function cardMini(c) { return `<div class="pcard ${deckOf(c)}" data-c="${c}"><span class="dk">${D.DECKN[deckOf(c)]}</span><b>${esc(D.CARDS[c].n)}</b></div>`; }
   const gstr = g => ['KH', TR('MA', 'SD'), TR('Y', 'J')].map((n, i) => g[i] ? `${n}+${g[i]}` : '').filter(Boolean).join(' ');
   function preMini(c) { const p = D.PRES[c]; const S = G.S; return `<div class="prc ${S.preEyes.includes(c) ? 'eyes' : ''}" data-p="${c}"><img src="${A.pcard[c]}"><div><b>${esc(p.n)}</b><span class="g">${gstr(p.g)}</span> <span class="ph">${p.ph === 'act' ? 'Acciones' : TR('Final de ronda', "End of round")}${S.fear === c ? TR(' · +2 miedo', " · +2 fear") : ''}</span><br>${esc(p.t)}</div></div>`; }
-  function cardModal(c, alt, who) {
+  function cardHTML(c, alt, who) {
     const cd = D.CARDS[c]; const dk = deckOf(c);
     const col = { atr: 'linear-gradient(#e9f0e2,#cfdcc4);color:#173b22', fre: 'linear-gradient(#f2e3bb,#dcc68e);color:#3b2a08', hark: 'linear-gradient(#f2dcd6,#dcbab2);color:#4a0f0b', cor: 'linear-gradient(#e2e2e2,#c4c4c4);color:#222' }[dk];
-    return modal(`<div class="bigcard" style="background:${col}"><div class="dk">${D.DECKN[dk]}${who ? TR(' · jugada por ', " · played by ") + D.SIDE[who] : ''}</div><h3>${esc(cd.n)}</h3><p class="${cd.t2 && !alt ? '' : ''}">${esc(cd.t)}</p>${cd.t2 ? `<p class="alt ${alt ? 'use' : ''}">${esc(cd.t2)}</p>` : ''}</div>`, [{ label: TR('Cerrar', "Close"), value: 1 }]);
+    return `<div class="bigcard" style="background:${col}"><div class="dk">${D.DECKN[dk]}${who ? TR(' · jugada por ', " · played by ") + D.SIDE[who] : ''}</div><h3>${esc(cd.n)}</h3><p class="${cd.t2 && !alt ? '' : ''}">${esc(cd.t)}</p>${cd.t2 ? `<p class="alt ${alt ? 'use' : ''}">${esc(cd.t2)}</p>` : ''}</div>`; }
+  function cardModal(c, alt, who) { return modal(cardHTML(c, alt, who), [{ label: TR('Cerrar', "Close"), value: 1 }]);
   }
-  function preModal(c) { const p = D.PRES[c]; return modal(`<div class="bigcard" style="background:#efe6d0;color:#2b2010;width:340px"><img src="${A.pcard[c]}" style="width:100%;border-radius:6px"><h3>${esc(p.n)}</h3><div class="dk">${p.ph === 'act' ? TR('Fase de Resolución de acciones', "Action Resolution phase") : TR('Fase de Final de la ronda', "End of Round phase")} · ${gstr(p.g)}</div><p>${esc(p.t)}</p></div>`, [{ label: TR('Cerrar', "Close"), value: 1 }]); }
-  function leaderModal(k) { const L = D.LEAD[k]; return modal(TR(`<div style="display:flex;gap:14px;align-items:flex-start"><img src="${A.lcard[k]}" style="width:173px;border-radius:8px"><div style="max-width:360px"><h2>${esc(L.n)}</h2><p><b>Acción especial</b> (${L.f === 'P' ? TR('Supremacía desértica', "Desert Power") : L.f ? D.FACE[L.f] : '—'}): ${esc(L.sp)}</p><p><b>Combate:</b> cada resultado especial asignado a este Líder cuenta como ${L.cb[0]} impacto${L.cb[0] !== 1 ? 's' : ''} y ${L.cb[1]} escudo${L.cb[1] !== 1 ? 's' : ''}.</p><p class="mini">${esc(L.en)}</p></div></div>`, `<div style="display:flex;gap:14px;align-items:flex-start"><img src="${A.lcard[k]}" style="width:173px;border-radius:8px"><div style="max-width:360px"><h2>${esc(L.n)}</h2><p><b>Special Action</b> (${L.f === 'P' ? TR('Supremacía desértica', "Desert Power") : L.f ? D.FACE[L.f] : '—'}): ${esc(L.sp)}</p><p><b>Combat:</b> each special result assigned to this Leader counts as ${L.cb[0]} hit${L.cb[0] !== 1 ? 's' : ''} and ${L.cb[1]} shield${L.cb[1] !== 1 ? 's' : ''}.</p><p class="mini">${esc(L.en)}</p></div></div>`), [{ label: TR('Cerrar', "Close"), value: 1 }]); }
+  function preHTML(c) { const p = D.PRES[c]; return `<div class="bigcard" style="background:#efe6d0;color:#2b2010;width:340px"><img src="${A.pcard[c]}" style="width:100%;border-radius:6px"><h3>${esc(p.n)}</h3><div class="dk">${p.ph === 'act' ? TR('Fase de Resolución de acciones', "Action Resolution phase") : TR('Fase de Final de la ronda', "End of Round phase")} · ${gstr(p.g)}</div><p>${esc(p.t)}</p></div>`; }
+  function preModal(c) { return modal(preHTML(c), [{ label: TR('Cerrar', "Close"), value: 1 }]); }
+  function leadHTML(k) { const L = D.LEAD[k]; return TR(`<div style="display:flex;gap:14px;align-items:flex-start"><img src="${A.lcard[k]}" style="width:173px;border-radius:8px"><div style="max-width:360px"><h2>${esc(L.n)}</h2><p><b>Acción especial</b> (${L.f === 'P' ? TR('Supremacía desértica', "Desert Power") : L.f ? D.FACE[L.f] : '—'}): ${esc(L.sp)}</p><p><b>Combate:</b> cada resultado especial asignado a este Líder cuenta como ${L.cb[0]} impacto${L.cb[0] !== 1 ? 's' : ''} y ${L.cb[1]} escudo${L.cb[1] !== 1 ? 's' : ''}.</p><p class="mini">${esc(L.en)}</p></div></div>`, `<div style="display:flex;gap:14px;align-items:flex-start"><img src="${A.lcard[k]}" style="width:173px;border-radius:8px"><div style="max-width:360px"><h2>${esc(L.n)}</h2><p><b>Special Action</b> (${L.f === 'P' ? TR('Supremacía desértica', "Desert Power") : L.f ? D.FACE[L.f] : '—'}): ${esc(L.sp)}</p><p><b>Combat:</b> each special result assigned to this Leader counts as ${L.cb[0]} hit${L.cb[0] !== 1 ? 's' : ''} and ${L.cb[1]} shield${L.cb[1] !== 1 ? 's' : ''}.</p><p class="mini">${esc(L.en)}</p></div></div>`); }
+  function leaderModal(k) { return modal(leadHTML(k), [{ label: TR('Cerrar', "Close"), value: 1 }]); }
+
+  // ---------- vista rápida de cartas al pasar el ratón ----------
+  // Un solo recuadro para cartas de la mano, Presciencia, Líderes, cartas de expansión y botones que ofrecen una carta. Con el dedo no actúa: ahí se pulsa.
+  const tip = document.createElement('div'); tip.id = 'cardtip'; tip.className = 'hidden'; document.body.appendChild(tip);
+  let tipEl = null, tipKey = null, tipT = 0, mx = 0, my = 0;
+  const TIPSEL = '[data-c],[data-p],[data-lead],[data-dwc],#opts button[data-oi]';
+  function tipCard(o) { // carta que ofrece una opción de la lista
+    if (!o) return null; const v = o.value, k = o.card || (typeof v === 'string' ? v : v && typeof v === 'object' ? v.c : null);
+    return typeof k !== 'string' ? null : D.CARDS[k] ? ['c', k] : D.PRES[k] ? ['p', k] : null;
+  }
+  function tipOf(el) {
+    const d = el.dataset;
+    if (d.oi != null) return cur && cur.req.options ? tipCard(cur.req.options[+d.oi]) : null;
+    return d.c && D.CARDS[d.c] ? ['c', d.c] : d.p && D.PRES[d.p] ? ['p', d.p] : d.lead && D.LEAD[d.lead] ? ['l', d.lead] : d.dwc ? ['d', d.dwc] : null;
+  }
+  function tipHide() { clearTimeout(tipT); tipEl = tipKey = null; tip.classList.add('hidden'); }
+  function tipShow(el, k) {
+    tip.innerHTML = { c: cardHTML, p: preHTML, l: leadHTML, d: dwHTML }[k[0]](k[1]); tip.classList.remove('hidden'); tipPlace(el);
+    tip.querySelectorAll('img').forEach(i => { if (!i.complete) i.onload = () => { if (tipEl) tipPlace(tipEl); }; });
+    requestAnimationFrame(tipWatch);
+  }
+  function tipPlace(el) {
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, W = innerWidth, H = innerHeight;
+    const g = (el.closest('.hand,.leads,.dwcards') || el).getBoundingClientRect(); let x = g.left - w - 12; if (x < 6) x = g.right + 12; if (x + w > W - 6) x = Math.max(6, W - w - 6);   // al lado del bloque, sin tapar la carta ni sus vecinas
+    tip.style.left = x + 'px'; tip.style.top = Math.max(6, Math.min(H - h - 6, r.top + r.height / 2 - h / 2)) + 'px';
+  }
+  function tipWatch() { // la mano y los botones se vuelven a dibujar a menudo: si la carta sigue bajo el ratón, no parpadea
+    if (!tipEl || tip.classList.contains('hidden')) return;
+    if (!tipEl.isConnected) { const e = document.elementFromPoint(mx, my), n = e && e.closest(TIPSEL), k = n && tipOf(n); if (!k || k.join() !== tipKey) return tipHide(); tipEl = n; }
+    requestAnimationFrame(tipWatch);
+  }
+  document.addEventListener('pointermove', e => { mx = e.clientX; my = e.clientY; }, true);
+  document.addEventListener('pointerover', e => {
+    if (e.pointerType !== 'mouse') return;
+    const el = e.target.closest && e.target.closest(TIPSEL), k = el && tipOf(el);
+    if (!k) return tipHide();
+    if (el === tipEl) return;
+    clearTimeout(tipT); tipEl = el; tipKey = k.join(); tipT = setTimeout(() => { if (tipEl === el && el.isConnected) tipShow(el, k); }, tip.classList.contains('hidden') ? 140 : 0);
+  });
+  document.addEventListener('pointerdown', tipHide, true); document.addEventListener('wheel', tipHide, { capture: true, passive: true });
+  document.documentElement.addEventListener('mouseleave', tipHide);
 
   // ---------- modal genérico ----------
   let modalRes = null;
@@ -6220,7 +6268,7 @@ window.DuneNet = (function () {
       if (o.card) b.oncontextmenu = e => { e.preventDefault(); cardModal(o.card); };
       box.appendChild(b);
     }
-    if (req.kind === 'card' || req.kind === 'bcard' || req.kind === 'discard') { const n = document.createElement('div'); n.className = 'mini'; n.textContent = TR('Clic derecho en una carta para leerla. También puedes pulsar las cartas de tu mano.', "Right-click a card to read it. You can also click the cards in your hand."); box.appendChild(n); }
+    if (req.kind === 'card' || req.kind === 'bcard' || req.kind === 'discard') { const n = document.createElement('div'); n.className = 'mini'; n.textContent = TR('Pasa el ratón por una carta para leerla; con pantalla táctil, púlsala en tu mano.', "Hover over a card to read it; on a touch screen, tap it in your hand."); box.appendChild(n); }
   }
   function figsDialog(req) {
     const canRev = req.side === 'A' && local('A');
